@@ -1,4 +1,5 @@
 import type { RespostaDoAvaliador } from '../src/turno.ts'
+import type { UsoDaTranscricao } from './vozAoVivo.ts'
 import { chamar, conexao, lembrarSenha, REGIAO_DAS_FUNCOES, URL_DO_LABORATORIO } from './conexao.ts'
 
 export { codigoDeAcesso, esquecerSenha } from './conexao.ts'
@@ -38,6 +39,8 @@ export async function avaliarNoServidor(corpo: {
   contexto: unknown
   /** O item do roteiro em andamento: o app confere que ele existe na lição. */
   itemId?: string
+  /** Uso da transcrição ao vivo desde o último turno (o servidor não o vê). */
+  vozAoVivo?: UsoDaTranscricao
 }): Promise<RespostaDoAvaliador> {
   const resposta = await chamar({ ...corpo, acao: 'avaliar' })
   const json = await resposta.json().catch(() => ({}))

@@ -30,7 +30,28 @@ const LIMITE_TOTAL_MS = 2000
 
 export type PedirToken = () => Promise<{ token: string; modelo: string }>
 
-export class TranscritorAoVivo {
+/** O uso de uma transcrição que o servidor não vê: vai junto do próximo `avaliar`. */
+export type UsoDaTranscricao = { segundos: number; entrada: number; saida: number }
+
+/**
+ * O que a aula precisa de quem transcreve enquanto o aluno fala: o Gemini
+ * Live (abaixo) ou o reconhecedor do navegador (vozDoNavegador.ts).
+ */
+export interface Transcritor {
+  /** Como aparece no histórico do professor ("transcrito ao vivo"). */
+  readonly nome: string
+  conectar(): Promise<void>
+  comecar(): void
+  enviar(pcm: Int16Array): void
+  terminar(): Promise<string | null>
+  cancelar(): void
+  fechar(): void
+  /** O uso acumulado desde a última chamada, e zera. `null` quando não custa nada. */
+  retirarUso(): UsoDaTranscricao | null
+}
+
+export class TranscritorAoVivo implements Transcritor {
+  readonly nome = 'transcrito ao vivo'
   private ws: WebSocket | null = null
   private pronto = false
   private conectando: Promise<void> | null = null
@@ -39,6 +60,13 @@ export class TranscritorAoVivo {
   private ultimoTexto = 0
   private avisar: (() => void) | null = null
   private pedirToken: PedirToken
+  /**
+   * Uso que ainda não foi para o servidor. O Live cobra o contexto inteiro da
+   * conexão a cada turno, então o número cresce ao longo da aula: por isso
+   * vale o que ele informa (`usageMetadata`), não só a duração da fala.
+   */
+  private uso: UsoDaTranscricao = { segundos: 0, entrada: 0, saida: 0 }
+  private usoDoTurno: { entrada: number; saida: number } | null = null
 
   constructor(pedirToken: PedirToken) {
     this.pedirToken = pedirToken
@@ -66,6 +94,19 @@ export class TranscritorAoVivo {
           clearTimeout(limite)
           this.pronto = true
           ok()
+        }
+        // O último `usageMetadata` antes do `turnComplete` é o do turno.
+        const u = m?.usageMetadata
+        if (u) {
+          this.usoDoTurno = {
+            entrada: Number(u.promptTokenCount) || 0,
+            saida: (Number(u.responseTokenCount ?? u.candidatesTokenCount) || 0) + (Number(u.thoughtsTokenCount) || 0),
+          }
+        }
+        if (m?.serverContent?.turnComplete && this.usoDoTurno) {
+          this.uso.entrada += this.usoDoTurno.entrada
+          this.uso.saida += this.usoDoTurno.saida
+          this.usoDoTurno = null
         }
         const pedaco = m?.serverContent?.inputTranscription?.text
         if (typeof pedaco === 'string' && this.ouvindo) {
@@ -102,6 +143,13 @@ export class TranscritorAoVivo {
   enviar(pcm: Int16Array): void {
     if (!this.ouvindo || !this.pronto || !this.ws) return
     this.ws.send(JSON.stringify({ realtimeInput: { audio: { data: paraBase64(pcm), mimeType: 'audio/pcm;rate=16000' } } }))
+    this.uso.segundos += pcm.length / 16000
+  }
+
+  retirarUso(): UsoDaTranscricao | null {
+    const uso = this.uso
+    this.uso = { segundos: 0, entrada: 0, saida: 0 }
+    return uso.segundos || uso.entrada || uso.saida ? uso : null
   }
 
   /** Fim da fala: o texto dito, ou `null` se o ao vivo não deu conta (aí vale o áudio gravado). */
