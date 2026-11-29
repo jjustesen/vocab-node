@@ -14,6 +14,10 @@ const PRECOS: Record<string, { entrada: number; saida: number }> = {
   'gemini-3.5-flash-lite': { entrada: 0.3, saida: 2.5 },
   'gemini-3.8-flash-tts': ATE_2027 ? { entrada: 0.5, saida: 9 } : { entrada: 1, saida: 18 },
   'gemini-3.8-flash-lite-tts': ATE_2027 ? { entrada: 0.5, saida: 6 } : { entrada: 1, saida: 12 },
+  // Transcrição ao vivo (vozAoVivo.ts): a entrada é áudio, US$ 3,00 por 1 mi
+  // de tokens (cloud.google.com, consultado em 29/11/2026). Toda a entrada é
+  // cobrada como áudio, inclusive a instrução curta em texto.
+  'gemini-3.8-live': { entrada: 3, saida: 4.5 },
   jev: { entrada: 0.042, saida: 0 },
   // Por 1 mi de CARACTERES (a "entrada" do custo é o tamanho do texto).
   'xai-tts': { entrada: 15, saida: 0 },

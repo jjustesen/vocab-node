@@ -74,6 +74,8 @@ type Pedido = {
   /** Só no teste do professor: comparar modelos de transcrição. */
   modeloTranscricao?: string
   contexto?: Record<string, unknown>
+  /** O uso da transcrição ao vivo desde o último pedido (ver `custosDoAoVivo`). */
+  vozAoVivo?: { segundos?: unknown; entrada?: unknown; saida?: unknown }
   // falar_stream
   fala?: Parte[]
   // concluir
@@ -445,9 +447,11 @@ async function avaliar(ctx: Contexto, pedido: Pedido): Promise<Response> {
     modeloTranscricao:
       ctx.teste && MODELOS_DE_TRANSCRICAO.includes(String(pedido.modeloTranscricao)) ? pedido.modeloTranscricao : undefined,
   })
-  depoisDeResponder(somarGasto(ctx.db, s.id, resultado.custos))
+  const custos = [...resultado.custos, ...custosDoAoVivo(pedido.vozAoVivo)]
+  depoisDeResponder(somarGasto(ctx.db, s.id, custos))
   return respostaJson({
     ...resultado,
+    custos,
     tempos: { ...resultado.tempos, antesDaIaMs, regiao: Deno.env.get('SB_REGION') ?? null },
   })
 }
@@ -554,6 +558,32 @@ function idsDoRoteiro(r: Roteiro): Set<string> {
   for (const i of r.conversa ?? []) ids.add(i.id)
   for (const i of Object.values(r.recuperacao ?? {})) ids.add(i.id)
   return ids
+}
+
+/**
+ * A transcrição ao vivo vai do navegador direto ao Google, então o servidor
+ * não vê o uso: a página soma o que o Live informou (`usageMetadata`) e os
+ * segundos de áudio que mandou, e entrega junto do próximo `avaliar`.
+ *
+ * Não dá para conferir o número, mas também não há por que mentir: quem paga
+ * é o professor, não o aluno. Mesmo assim, o piso é a duração do áudio (o
+ * Gemini conta 32 tokens por segundo) e há teto por pedido. O teto da sessão
+ * (TETO_POR_SESSAO_USD) continua valendo por cima disso.
+ */
+const TOKENS_POR_SEGUNDO_DE_AUDIO = 32
+const AO_VIVO_MAX_SEGUNDOS = 300
+const AO_VIVO_MAX_TOKENS = 500_000
+
+function custosDoAoVivo(uso: Pedido['vozAoVivo']): Custo[] {
+  if (!uso || typeof uso !== 'object') return []
+  const numero = (v: unknown, max: number) => {
+    const n = Number(v)
+    return Number.isFinite(n) && n > 0 ? Math.min(n, max) : 0
+  }
+  const segundos = numero(uso.segundos, AO_VIVO_MAX_SEGUNDOS)
+  const entrada = Math.ceil(Math.max(numero(uso.entrada, AO_VIVO_MAX_TOKENS), segundos * TOKENS_POR_SEGUNDO_DE_AUDIO))
+  const saida = Math.ceil(numero(uso.saida, AO_VIVO_MAX_TOKENS))
+  return entrada || saida ? [{ servico: MODELO_VOZ_AO_VIVO, entrada, saida }] : []
 }
 
 async function somarGasto(db: Db, sessaoId: string, custos: Custo[]) {

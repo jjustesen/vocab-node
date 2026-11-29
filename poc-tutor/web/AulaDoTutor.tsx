@@ -9,7 +9,8 @@ import { custoPorServico, somar, type Custo, type Gasto } from './custo.ts'
 import { destravarAudio, pararAudio, preparar, type VozPreparada } from './vozGemini.ts'
 import { blobParaBase64, Microfone } from './microfone.ts'
 import { chamar, conexao } from './conexao.ts'
-import { TranscritorAoVivo } from './vozAoVivo.ts'
+import { type Transcritor, TranscritorAoVivo } from './vozAoVivo.ts'
+import { TranscritorDoNavegador } from './vozDoNavegador.ts'
 import { cancelarFala, carregarVozes, destravarVoz, falar, type Vozes } from './voz.ts'
 import {
   Atalho,
@@ -96,8 +97,12 @@ export function AulaDoTutor({ roteiro, modo, opcoesIniciais, aoComecar, aoTermin
   // da sessão e das opções ATUAIS, não das que existiam quando começaram.
   const sessaoRef = useRef<Sessao | null>(null)
   const microfone = useRef<Microfone | null>(null)
-  /** Transcrição enquanto o aluno fala (vozAoVivo.ts); sem ela, o áudio gravado vai inteiro para a função. */
-  const aoVivo = useRef<TranscritorAoVivo | null>(null)
+  /**
+   * Transcrição enquanto o aluno fala: o reconhecedor do navegador no
+   * computador (de graça, vozDoNavegador.ts) ou o Gemini Live no celular
+   * (vozAoVivo.ts). Sem texto dele, o áudio gravado vai inteiro para a função.
+   */
+  const aoVivo = useRef<Transcritor | null>(null)
   const vozes = useRef<Vozes>({ pt: null, en: null })
   const interrompido = useRef(false)
   /**
@@ -173,14 +178,19 @@ export function AulaDoTutor({ roteiro, modo, opcoesIniciais, aoComecar, aoTermin
       }
     }
 
+    // Primeiro o navegador (custo zero); onde ele não serve, o Gemini Live.
     // Conecta em segundo plano: o primeiro turno pode ainda não pegar, e cai no áudio gravado.
-    if (microfone.current && conexao().vozAoVivo && !aoVivo.current) {
-      aoVivo.current = new TranscritorAoVivo(async () => {
-        const r = await chamar({ acao: 'token_voz' })
-        if (!r.ok) throw new Error(`token_voz respondeu ${r.status}`)
-        return r.json()
-      })
-      void aoVivo.current.conectar()
+    if (microfone.current && !aoVivo.current) {
+      aoVivo.current =
+        TranscritorDoNavegador.criar() ??
+        (conexao().vozAoVivo
+          ? new TranscritorAoVivo(async () => {
+              const r = await chamar({ acao: 'token_voz' })
+              if (!r.ok) throw new Error(`token_voz respondeu ${r.status}`)
+              return r.json()
+            })
+          : null)
+      void aoVivo.current?.conectar()
     }
 
     const { sessao: s, acoes } = iniciar(roteiro)
@@ -411,6 +421,8 @@ export function AulaDoTutor({ roteiro, modo, opcoesIniciais, aoComecar, aoTermin
         texto: entrada.texto,
         contexto: contextoDoTurno(s),
         itemId: s.atual?.item.id,
+        // O Live fala direto com o Google: o uso dele vai junto, para os créditos.
+        vozAoVivo: aoVivo.current?.retirarUso() ?? undefined,
       })
       registrarCustos(resposta.custos)
       const avaliacao = paraAvaliacao(resposta, s)
@@ -434,7 +446,7 @@ export function AulaDoTutor({ roteiro, modo, opcoesIniciais, aoComecar, aoTermin
       ]
         .filter(Boolean)
         .join(' · ')
-      if (entrada.viaVoz) anotar({ quem: 'aluno', texto: dito, detalhe: ['transcrito ao vivo', detalhe].filter(Boolean).join(' · ') })
+      if (entrada.viaVoz) anotar({ quem: 'aluno', texto: dito, detalhe: [aoVivo.current?.nome ?? 'transcrito ao vivo', detalhe].filter(Boolean).join(' · ') })
       else if (entrada.audio) anotar({ quem: 'aluno', texto: dito || '(nada audível)', detalhe })
       else anotar({ quem: 'nota', texto: `Avaliação: ${detalhe}` })
 
