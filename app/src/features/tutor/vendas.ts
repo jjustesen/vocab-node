@@ -60,7 +60,11 @@ export function useAssinantes() {
   })
 }
 
-export type Repasse = CobrancaAluno & { alunoNome: string }
+export type Repasse = CobrancaAluno & {
+  alunoNome: string
+  /** Cobrança de um pacote de práticas avulsas (0035): quantas práticas. */
+  pacotePraticas: number | null
+}
 
 export function useRepasses() {
   return useQuery({
@@ -68,13 +72,15 @@ export function useRepasses() {
     queryFn: async (): Promise<Repasse[]> => {
       const { data, error } = await supabase
         .from('cobrancas_aluno')
-        .select('*, alunos(nome)')
+        .select('*, alunos(nome), pacotes_praticas(praticas)')
         .order('periodo_fim', { ascending: false })
         .limit(300)
       if (error) throw error
-      return ((data ?? []) as unknown as (CobrancaAluno & { alunos: { nome: string } | null })[]).map(({ alunos, ...c }) => ({
+      type Linha = CobrancaAluno & { alunos: { nome: string } | null; pacotes_praticas: { praticas: number } | null }
+      return ((data ?? []) as unknown as Linha[]).map(({ alunos, pacotes_praticas, ...c }) => ({
         ...c,
         alunoNome: alunos?.nome ?? 'Aluno',
+        pacotePraticas: pacotes_praticas?.praticas ?? null,
       }))
     },
   })

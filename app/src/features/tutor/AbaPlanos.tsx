@@ -17,6 +17,7 @@ import {
   usePlanosAluno,
   useSalvarPlanoAluno,
 } from './planosAluno'
+import { PacoteAvulso } from './PacoteAvulso'
 
 /**
  * Aba Planos do tutor (docs/TUTOR-TRILHAS.md §5): o que o aluno vai assinar.
@@ -90,6 +91,8 @@ export function AbaPlanos() {
           ))}
         </ul>
       )}
+
+      <PacoteAvulso />
 
       {editando && (
         <EditorDePlano plano={editando === 'novo' ? null : editando} aoFechar={() => setEditando(null)} />

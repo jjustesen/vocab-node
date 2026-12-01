@@ -77,6 +77,7 @@ npm run dev
    supabase functions deploy aluno-assinaturas
    supabase functions deploy professor-vendas
    supabase functions deploy creditos-comprar
+   supabase functions deploy pacote-praticas
    supabase functions deploy plano-venda --no-verify-jwt
    supabase functions deploy repasses-diario --no-verify-jwt
    supabase functions deploy aluno-conta-gerenciar

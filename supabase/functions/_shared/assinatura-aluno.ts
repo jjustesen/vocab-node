@@ -177,16 +177,26 @@ export async function encerrarAssinatura(db: Db, assinaturaId: string, motivo: s
   if (error) throw new Error(`encerrar: ${error.message}`)
 }
 
-/** Custo de IA real do aluno com este professor no período (centavos, arredondado para cima). */
-export async function custoIaDoPeriodo(db: Db, c: { aluno_id: string; professor_id: string; periodo_inicio: string; periodo_fim: string }) {
-  const { data } = await db
-    .from('tutor_sessoes')
-    .select('custo_usd')
-    .eq('aluno_id', c.aluno_id)
-    .eq('professor_id', c.professor_id)
-    .eq('teste', false)
-    .gte('iniciada_em', c.periodo_inicio)
-    .lt('iniciada_em', c.periodo_fim)
+/**
+ * Custo de IA real de uma cobrança (centavos, arredondado para cima).
+ * Assinatura: as sessões do aluno com este professor no período, fora de
+ * pacote. Pacote (0035): as sessões que gastaram as práticas dele.
+ */
+export async function custoIaDoPeriodo(
+  db: Db,
+  c: { aluno_id: string; professor_id: string; periodo_inicio: string; periodo_fim: string; pacote_id?: string | null },
+) {
+  const { data } = c.pacote_id
+    ? await db.from('tutor_sessoes').select('custo_usd').eq('pacote_id', c.pacote_id)
+    : await db
+        .from('tutor_sessoes')
+        .select('custo_usd')
+        .eq('aluno_id', c.aluno_id)
+        .eq('professor_id', c.professor_id)
+        .eq('teste', false)
+        .is('pacote_id', null)
+        .gte('iniciada_em', c.periodo_inicio)
+        .lt('iniciada_em', c.periodo_fim)
   const usd = (data ?? []).reduce((t, s) => t + Number(s.custo_usd), 0)
   return Math.ceil(usd * REAIS_POR_DOLAR * 100)
 }
