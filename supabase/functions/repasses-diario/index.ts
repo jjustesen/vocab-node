@@ -11,6 +11,9 @@
 //      cartão − taxa − IA real do período − estorno) e transfere para a conta
 //      Connect do professor. Sem conta pronta, fica 'sem_conta' e tenta amanhã.
 //      Negativo: a diferença sai dos créditos do professor.
+//      Vale também para o pacote de práticas que o aluno comprou (0035): o
+//      período dele termina no vencimento, ou um mês depois da compra se o
+//      aluno usou tudo; a IA é a das sessões do pacote.
 import { clienteAdmin } from '../_shared/cliente-admin.ts'
 import { respostaErro, respostaJson } from '../_shared/cors.ts'
 import { clienteStripe } from '../_shared/stripe.ts'
@@ -112,7 +115,7 @@ async function fazerRepasses(db: Db) {
         // §5.1, repasse negativo: a diferença sai dos créditos. Sem saldo, o
         // débito fica para a próxima compra de créditos (acerto manual por ora).
         if (liquido < 0) {
-          await debitarCreditos(db, c.professor_id, -liquido / 100, 'assinatura', `repasse:${c.id}`, 'IA acima do repasse de um assinante').catch(
+          await debitarCreditos(db, c.professor_id, -liquido / 100, 'assinatura', `repasse:${c.id}`, c.pacote_id ? 'IA acima do repasse de um pacote de práticas' : 'IA acima do repasse de um assinante').catch(
             (e) => console.error('repasse negativo sem saldo:', c.id, e),
           )
         }
@@ -141,7 +144,7 @@ async function fazerRepasses(db: Db) {
           currency: 'brl',
           destination: conta.id,
           ...(c.stripe_charge_id ? { source_transaction: c.stripe_charge_id } : {}),
-          metadata: { cobranca_id: c.id, assinatura_id: c.assinatura_id },
+          metadata: { cobranca_id: c.id, ...(c.assinatura_id ? { assinatura_id: c.assinatura_id } : { pacote_id: c.pacote_id }) },
         },
         // Rodar duas vezes no mesmo dia não transfere duas vezes.
         { idempotencyKey: `repasse-${c.id}` },

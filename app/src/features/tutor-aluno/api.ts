@@ -22,7 +22,16 @@ export type LicaoDoAluno = {
   ultima: { em: string; concluida: boolean; resumo: ResumoTutor | null } | null
 }
 
-export type LicoesDoAluno = { licoes: LicaoDoAluno[]; limite: number; restantes: number }
+export type LicoesDoAluno = {
+  licoes: LicaoDoAluno[]
+  limite: number
+  /** Do limite do mês (ou do plano). */
+  restantes: number
+  /** Práticas de pacotes comprados (0035), que entram depois do limite; `vence` = o primeiro com saldo. */
+  avulsas: { saldo: number; vence: string | null }
+  /** O pacote que o professor vende agora, ou null. */
+  oferta: { praticas: number; precoCentavos: number } | null
+}
 
 export type LicaoAberta = {
   licao: { id: string; titulo: string; nivel: NivelCefr | null }
@@ -44,12 +53,28 @@ export const chavesTutorAluno = {
   licao: (id: string) => ['tutor-aluno', 'licao', id] as const,
 }
 
-export function useLicoesDoAluno() {
+/**
+ * `aguardarPacote`: o aluno voltou do pagamento de um pacote. O webhook pode
+ * levar alguns segundos (no Pix, mais): busca de novo até o saldo aparecer.
+ */
+export function useLicoesDoAluno(aguardarPacote = false) {
   return useQuery({
     queryKey: chavesTutorAluno.licoes,
     queryFn: () => chamarTutor<LicoesDoAluno>({ acao: 'licoes' }),
     retry: 1,
+    refetchInterval: (q) => (aguardarPacote && !q.state.data?.avulsas?.saldo && q.state.dataUpdateCount < 20 ? 3000 : false),
   })
+}
+
+/** Abre o Checkout do pacote de práticas avulsas do professor. */
+export async function comprarPacote(): Promise<void> {
+  const { data, error } = await supabaseAluno.functions.invoke('pacote-praticas', {
+    body: { acao: 'checkout' },
+    region: FunctionRegion.SaEast1,
+    headers: cabecalhoDoProfessor(),
+  })
+  if (error) throw new Error(await extrairMensagemDeErro(error))
+  window.location.assign((data as { url: string }).url)
 }
 
 export function useLicaoAberta(licaoId: string | undefined) {

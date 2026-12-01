@@ -85,6 +85,14 @@ Passo pode ser marcado como **opcional**: aparece, mas não segura o avanço.
 - O professor pode somar práticas avulsas a um aluno no mês. Não há cobrança do aluno; o custo de IA entra no repasse como o das outras práticas.
 - **Sem teto fixo da plataforma:** como o professor paga a IA que os alunos dele usam (§5.2), ele escolhe o limite que quiser. O editor mostra quanto esse limite pode custar antes de publicar.
 
+**Pacote de práticas avulsas que o aluno compra (migration 0035)**
+- O professor oferece um pacote em Tutor → Planos, por exemplo "+10 práticas por R$ 25". O preço mínimo segue a regra do plano: IA máxima do pacote (média das lições que ele usa) mais a taxa da plataforma.
+- Vale para todo aluno com o tutor ligado: quem assina um plano e o aluno particular, cujo limite é o `tutor_sessoes_mes` do professor.
+- Quando as práticas do mês acabam, a tela do Tutor mostra a compra. É um Checkout de pagamento único (função `pacote-praticas`), e o webhook registra o pacote só com o pagamento confirmado.
+- O pacote vale **90 dias** a partir do pagamento e só é usado depois do limite do mês. Com mais de um pacote, gasta primeiro o que vence antes. O que sobra depois dos 90 dias se perde.
+- A sessão do pacote não reserva créditos do professor, porque quem pagou foi o aluno. A IA dela é descontada do repasse do pacote e fica fora do repasse da assinatura.
+- **Repasse:** uma cobrança por pacote. Sai quando o pacote vence ou, se o aluno usar tudo antes, um mês depois da compra. Tem o mesmo cálculo da assinatura: valor − tarifa do cartão − taxa − IA das práticas do pacote − estorno.
+
 ### 5.1 Repasse um mês após cada cobrança
 
 A taxa da plataforma e o custo de IA são do **professor**. O aluno paga só o preço do plano.
@@ -460,5 +468,5 @@ alunos             + origem (professor|loja)
 | D4 | A trilha nova substitui a antiga? | Sim, com migração automática (§10.2). |
 | D5 | Pix recorrente? | Começar só com cartão; Pix entra na F4. |
 | D6 | Período de teste grátis? | Fora da F3. O professor pode contratar o plano para um aluno (§5.4) nos primeiros casos. |
-| D7 | Professor pode vender trilha avulsa (pagamento único)? | Fora do escopo; o modelo é assinatura. Fácil de somar depois (Checkout `mode=payment`). |
+| D7 | Professor pode vender trilha avulsa (pagamento único)? | Trilha avulsa, não. Práticas avulsas, sim: pacote com validade de 90 dias (0035, §5). |
 | D8 | Nota fiscal do professor ao aluno | Responsabilidade do professor; a plataforma emite só sobre a própria taxa. Validar com contador. |

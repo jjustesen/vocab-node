@@ -100,3 +100,59 @@ export function useExcluirPlanoAluno() {
     onSuccess: () => qc.invalidateQueries({ queryKey: chavesPlanosAluno.todos }),
   })
 }
+
+// ── Pacote de práticas avulsas (0035) ───────────────────────────────────────
+//
+// O professor oferece "+N práticas por R$ X"; o aluno compra quando o limite
+// do mês acaba. Escrita só pela RPC `salvar_oferta_pacote`, que confere o
+// preço mínimo no servidor.
+
+export const chavesPacote = {
+  todos: ['pacote-praticas'] as const,
+  oferta: ['pacote-praticas', 'oferta'] as const,
+  custoMedio: ['pacote-praticas', 'custo-medio'] as const,
+}
+
+export function useOfertaPacote() {
+  return useQuery({
+    queryKey: chavesPacote.oferta,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('ofertas_pacote_praticas').select('*').maybeSingle()
+      if (error) throw error
+      return data
+    },
+  })
+}
+
+/** Custo médio de uma prática nas lições que o professor usa, em dólar. */
+export function useCustoMedioPacote() {
+  return useQuery({
+    queryKey: chavesPacote.custoMedio,
+    staleTime: 10 * 60_000,
+    queryFn: async (): Promise<number> => {
+      const { data, error } = await supabase.rpc('custo_medio_pacote_usd')
+      if (error) throw error
+      return Number(data ?? 0)
+    },
+  })
+}
+
+export function useSalvarOfertaPacote() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (p: { praticas: number; precoCentavos: number; ativa: boolean }) => {
+      const { error } = await supabase.rpc('salvar_oferta_pacote', {
+        p_praticas: p.praticas,
+        p_preco_centavos: p.precoCentavos,
+        p_ativa: p.ativa,
+      })
+      if (error) {
+        if (error.message.includes('preco_abaixo_do_minimo')) {
+          throw new Error(`O preço mínimo agora é ${reaisDeCentavos(Number(error.details))}: o custo das lições mudou.`)
+        }
+        throw new Error('Não consegui salvar o pacote. Tente de novo.')
+      }
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: chavesPacote.todos }),
+  })
+}

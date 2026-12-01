@@ -23,6 +23,13 @@
 // banco depois que a sessão termina (creditos_acertar_vencidas). Sem saldo, o
 // aluno vê o tutor pausado e o professor, "Adicionar créditos".
 //
+// ── Pacotes avulsos (0035) ──────────────────────────────────────────────────
+//
+// Acabou o limite, o aluno pode ter pacotes comprados: a sessão sai do pacote
+// que vence primeiro (`usar_pacote_praticas`), sem reservar créditos — quem
+// pagou foi o aluno, e a IA dela é descontada do repasse do pacote. O limite
+// do mês conta só as sessões fora de pacote.
+//
 // Toda chamada confere de novo se o tutor continua ligado: o professor que
 // desliga no meio da aula corta o próximo turno, não o próximo mês.
 //
@@ -40,6 +47,7 @@ import { type Custo, ErroDePedido } from '../_shared/tutor/comum.ts'
 import { falarEmStream, type Parte, textoDaFala } from '../_shared/tutor/falar.ts'
 import { custoEmUsd, gastoPorServico } from '../_shared/tutor/precos.ts'
 import { REAIS_POR_DOLAR, reservarCreditos, SemCreditos } from '../_shared/creditos.ts'
+import { ofertaDoProfessor, saldoDosPacotes } from '../_shared/pacote-praticas.ts'
 
 /** Uma aula do roteiro leva ~15 min; 2 h é a aba esquecida aberta, não uma aula. */
 const DURACAO_MAX_MS = 2 * 60 * 60 * 1000
@@ -291,6 +299,7 @@ async function listarLicoes(ctx: Contexto): Promise<Response> {
       .limit(200),
     sessoesUsadas(ctx),
   ])
+  const [avulsas, oferta] = await Promise.all([saldoDosPacotes(db, alunoId!, professorId), ofertaDoProfessor(db, professorId)])
 
   // A mais recente de cada lição — a lista já vem do mais novo para o mais velho.
   const ultima = new Map<string, { em: string; concluida: boolean; resumo: Resumo | null }>()
@@ -309,19 +318,26 @@ async function listarLicoes(ctx: Contexto): Promise<Response> {
     })),
     limite,
     restantes: Math.max(0, limite - usadas),
+    /** Práticas de pacotes comprados, que entram depois do limite. */
+    avulsas,
+    /** O pacote que o professor vende agora, ou null. */
+    oferta,
   })
 }
 
 async function abrirLicao(ctx: Contexto, pedido: Pedido): Promise<Response> {
   const licao = await licaoLiberada(ctx, pedido.licaoId)
-  const usadas = await sessoesUsadas(ctx)
+  const [usadas, avulsas] = await Promise.all([
+    sessoesUsadas(ctx),
+    ctx.teste ? { saldo: 0 } : saldoDosPacotes(ctx.db, ctx.alunoId!, ctx.professorId),
+  ])
   return respostaJson({
     licao: { id: licao.id, titulo: licao.titulo, nivel: licao.nivel_cefr },
     roteiro: licao.roteiro,
     falasGravadas: licao.falas_gravadas,
     urlFalas: `${Deno.env.get('SUPABASE_URL')}/storage/v1/object/public/tutor-falas/`,
     opcoes: { vozNatural: ctx.professor.tutor_voz_natural, escutaAutomatica: ctx.professor.tutor_escuta_automatica },
-    restantes: Math.max(0, ctx.limite - usadas),
+    restantes: Math.max(0, ctx.limite - usadas) + avulsas.saldo,
   })
 }
 
@@ -363,12 +379,27 @@ async function iniciar(ctx: Contexto, pedido: Pedido): Promise<Response> {
   const licao = await licaoLiberada(ctx, pedido.licaoId)
   const usadas = await sessoesUsadas(ctx)
   if (usadas >= ctx.limite) {
+    // Acabou o limite: um pacote comprado com saldo abre a sessão (sem créditos).
+    if (!ctx.teste) {
+      const { data: sessaoId, error } = await ctx.db.rpc('usar_pacote_praticas', {
+        p_aluno: ctx.alunoId,
+        p_professor: ctx.professorId,
+        p_licao: licao.id,
+      })
+      if (error) throw new Error(`Não consegui usar o pacote: ${error.message}`)
+      if (sessaoId) {
+        const { saldo } = await saldoDosPacotes(ctx.db, ctx.alunoId!, ctx.professorId)
+        return respostaJson({ sessaoId, restantes: saldo })
+      }
+    }
+    const oferta = ctx.teste ? null : await ofertaDoProfessor(ctx.db, ctx.professorId)
+    const comprar = oferta ? ' Você pode comprar mais práticas na tela do Tutor.' : ''
     throw new ErroDePedido(
       ctx.teste
         ? `Você já fez ${ctx.limite} testes nas últimas 24 horas. Tente de novo amanhã.`
         : ctx.assinante
-          ? `Você usou as ${ctx.limite} práticas deste mês. Renova em ${new Date(ctx.assinante.renova).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })}.`
-          : `Você já fez as ${ctx.limite} sessões deste mês. No mês que vem tem mais!`,
+          ? `Você usou as ${ctx.limite} práticas deste mês. Renova em ${new Date(ctx.assinante.renova).toLocaleDateString('pt-BR', { timeZone: 'America/Sao_Paulo' })}.${comprar}`
+          : `Você já fez as ${ctx.limite} sessões deste mês.${comprar || ' No mês que vem tem mais!'}`,
       429,
     )
   }
@@ -596,13 +627,14 @@ async function somarGasto(db: Db, sessaoId: string, custos: Custo[]) {
   if (error) console.error('tutor-aluno somar gasto:', error)
 }
 
-/** O que conta no limite: sessões do aluno no mês, ou testes do professor em 24 h. */
+/** O que conta no limite: sessões do aluno no mês (fora de pacote), ou testes do professor em 24 h. */
 async function sessoesUsadas(ctx: Contexto): Promise<number> {
   if (ctx.assinante) {
     const { count } = await ctx.db
       .from('tutor_sessoes')
       .select('id', { count: 'exact', head: true })
       .eq('aluno_id', ctx.alunoId!)
+      .is('pacote_id', null)
       .gte('iniciada_em', ctx.assinante.desde)
     return count ?? 0
   }
@@ -622,6 +654,7 @@ async function sessoesDoMes(db: Db, alunoId: string): Promise<number> {
     .from('tutor_sessoes')
     .select('id', { count: 'exact', head: true })
     .eq('aluno_id', alunoId)
+    .is('pacote_id', null)
     .gte('iniciada_em', inicioDoMesNoBrasil())
   return count ?? 0
 }

@@ -123,7 +123,10 @@ function LinhaRepasse({ r }: { r: Repasse }) {
         <div className="min-w-0">
           <p className="font-bold">{r.alunoNome}</p>
           <p className="text-xs text-neutral-500">
-            Período {data(r.periodo_inicio)} a {data(r.periodo_fim)} · {ROTULO[r.status]}
+            {r.pacotePraticas !== null
+              ? `Pacote de ${r.pacotePraticas} práticas, comprado em ${data(r.periodo_inicio)}`
+              : `Período ${data(r.periodo_inicio)} a ${data(r.periodo_fim)}`}{' '}
+            · {ROTULO[r.status]}
           </p>
         </div>
         <div className="shrink-0 text-right">
@@ -135,7 +138,9 @@ function LinhaRepasse({ r }: { r: Repasse }) {
         {reaisDeCentavos(r.valor_centavos)} − taxa {reaisDeCentavos(taxa)}
         {calculado
           ? ` − cartão ${reaisDeCentavos(r.tarifa_centavos ?? 0)} − IA ${reaisDeCentavos(r.custo_ia_centavos ?? 0)}${r.estorno_centavos ? ` − estorno ${reaisDeCentavos(r.estorno_centavos)}` : ''}`
-          : ' − cartão − IA do período (fecham no fim)'}
+          : r.pacotePraticas !== null
+            ? ' − cartão − IA das práticas do pacote (fecham no repasse)'
+            : ' − cartão − IA do período (fecham no fim)'}
       </p>
     </li>
   )

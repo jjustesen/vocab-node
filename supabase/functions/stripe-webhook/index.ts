@@ -28,12 +28,19 @@
 //                                                encerra o acesso (sem carência)
 //   customer.subscription.updated / deleted    → cancelamento agendado, fim
 //
+// E o pacote de práticas avulsas que o ALUNO compra (pacote-praticas, 0035),
+// pagamento único com `metadata.tipo = 'pacote_praticas'`:
+//
+//   checkout.session.completed (pago) / async_payment_succeeded → pacote e
+//                                                cobrança, com repasse no fim
+//
 // Idempotente por construção: cada evento sincroniza o estado ATUAL da
 // subscription (upsert), então evento repetido ou fora de ordem converge.
 import Stripe from 'npm:stripe@18'
 import { clienteAdmin } from '../_shared/cliente-admin.ts'
 import { clienteStripe, cryptoProvider, planoDoPrice } from '../_shared/stripe.ts'
 import { encerrarAssinatura, garantirAssinatura, TIPO_PLANO_ALUNO } from '../_shared/assinatura-aluno.ts'
+import { registrarPacotePago } from '../_shared/pacote-praticas.ts'
 
 // past_due entra como "ainda pago": o Stripe está no meio das retentativas de
 // cobrança e cortar o professor no primeiro cartão recusado seria brutal. Se
@@ -230,13 +237,16 @@ Deno.serve(async (req) => {
     switch (evento.type) {
       case 'checkout.session.async_payment_succeeded': {
         // Pix: o pagamento confirma depois que o checkout terminou.
-        await creditarCompra(evento.data.object as Stripe.Checkout.Session)
+        const sessao = evento.data.object as Stripe.Checkout.Session
+        await creditarCompra(sessao)
+        await registrarPacotePago(clienteAdmin(), stripe, sessao)
         break
       }
       case 'checkout.session.completed': {
         const sessao = evento.data.object as Stripe.Checkout.Session
         if (sessao.mode === 'payment') {
           await creditarCompra(sessao)
+          await registrarPacotePago(clienteAdmin(), stripe, sessao)
           break
         }
         if (sessao.mode !== 'subscription' || !sessao.subscription) break

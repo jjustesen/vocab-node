@@ -562,7 +562,9 @@ export type AssinaturaAluno = {
 
 export type CobrancaAluno = {
   id: string
-  assinatura_id: string
+  /** Uma cobrança é de uma assinatura OU de um pacote de práticas (0035). */
+  assinatura_id: string | null
+  pacote_id: string | null
   professor_id: string
   aluno_id: string
   periodo_inicio: string
@@ -575,6 +577,27 @@ export type CobrancaAluno = {
   repasse_centavos: number | null
   status: 'aguardando' | 'transferido' | 'sem_conta' | 'negativo' | 'estornado'
   repassado_em: string | null
+}
+
+/** O pacote de práticas avulsas que o professor vende (0035). Escrita só pela RPC. */
+export type OfertaPacotePraticas = {
+  professor_id: string
+  praticas: number
+  preco_centavos: number
+  ativa: boolean
+  atualizado_em: string
+}
+
+/** Um pacote que o aluno comprou: vale 90 dias, entra depois do limite do mês. */
+export type PacotePraticas = {
+  id: string
+  professor_id: string
+  aluno_id: string
+  praticas: number
+  valor_centavos: number
+  comprado_em: string
+  valido_ate: string
+  stripe_checkout_session_id: string
 }
 
 export type PlanoAlunoTrilha = { plano_id: string; trilha_id: string }
@@ -705,6 +728,8 @@ export type Database = {
       planos_aluno_trilhas: Tabela<PlanoAlunoTrilha, never, never>
       assinaturas_aluno: Tabela<AssinaturaAluno, never, never>
       cobrancas_aluno: Tabela<CobrancaAluno, never, never>
+      ofertas_pacote_praticas: Tabela<OfertaPacotePraticas, never, never>
+      pacotes_praticas: Tabela<PacotePraticas, never, never>
     }
     // Sem tipar views aqui: `from()` de tabela ainda não registrada cai neste
     // Record e devolve `never` (planos/api.ts depende disso). A view
@@ -733,6 +758,10 @@ export type Database = {
       meus_creditos: { Args: Record<string, never>; Returns: number }
       tutor_custo_das_licoes: { Args: { p_licoes: string[] }; Returns: CustoDaLicao[] }
       custo_medio_por_pratica_usd: { Args: { p_trilhas: string[] }; Returns: number }
+      /** Custo médio de uma prática nas lições que o professor usa (0035). */
+      custo_medio_pacote_usd: { Args: Record<string, never>; Returns: number }
+      /** Recusa preço abaixo do mínimo ('preco_abaixo_do_minimo', DETAIL = mínimo em centavos). */
+      salvar_oferta_pacote: { Args: { p_praticas: number; p_preco_centavos: number; p_ativa: boolean }; Returns: undefined }
       /** Cria (p_id null) ou edita; recusa preço abaixo do mínimo ('preco_abaixo_do_minimo', DETAIL = mínimo em centavos). */
       salvar_plano_aluno: {
         Args: {
