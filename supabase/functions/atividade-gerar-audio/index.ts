@@ -11,6 +11,7 @@
 import { createClient } from 'jsr:@supabase/supabase-js@2'
 import { gerarAudioTTS } from '../_shared/ia/tts.ts'
 import { CORS_HEADERS, respostaErro, respostaJson } from '../_shared/cors.ts'
+import { enviarObjeto, lerConfigR2 } from '../_shared/r2.ts'
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS_HEADERS })
@@ -56,10 +57,8 @@ Deno.serve(async (req) => {
       const wav = await gerarAudioTTS(questao.resposta_correta)
       const caminho = `${sessao.user.id}/${questao.id}.wav`
 
-      const { error: erroUpload } = await db.storage
-        .from('audio-questoes')
-        .upload(caminho, wav, { contentType: 'audio/wav', upsert: true })
-      if (erroUpload) throw new Error(erroUpload.message)
+      const r2 = lerConfigR2({ get: (nome) => Deno.env.get(nome) })
+      await enviarObjeto(r2, 'audio-questoes', caminho, wav, { contentType: 'audio/wav' })
 
       const { error: erroUpdate } = await db.from('questoes').update({ audio_path: caminho }).eq('id', questao.id)
       if (erroUpdate) throw new Error(erroUpdate.message)

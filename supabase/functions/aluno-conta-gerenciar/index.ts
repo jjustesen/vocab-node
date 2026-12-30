@@ -23,6 +23,7 @@
 import { createClient } from 'jsr:@supabase/supabase-js@2'
 import { clienteAdmin } from '../_shared/cliente-admin.ts'
 import { CORS_HEADERS, respostaErro, respostaJson } from '../_shared/cors.ts'
+import { apagarObjetos, lerConfigR2 } from '../_shared/r2.ts'
 
 // deno-lint-ignore no-explicit-any
 type Db = any
@@ -179,6 +180,13 @@ async function apagarAudiosDoAluno(db: Db, alunoId: string) {
         .map((u: { audio_path: string }) => u.audio_path),
     )
     const livres = caminhos.filter((c) => !emUsoPorOutro.has(c))
-    if (livres.length > 0) await db.storage.from('audio-respostas').remove(livres)
+    if (livres.length > 0) {
+      try {
+        const r2 = lerConfigR2({ get: (nome) => Deno.env.get(nome) })
+        await apagarObjetos(r2, 'audio-respostas', livres)
+      } catch {
+        /* arquivo órfão é lixo, não vazamento */
+      }
+    }
   }
 }

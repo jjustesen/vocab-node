@@ -48,7 +48,7 @@ A ordem importa: `painel-aluno-obter` novo lê `alunos.tutor_ativo`, que só exi
    node scripts/publicar-licao.ts roteiro/licao-fim-de-semana.json --nivel A2 --ordem 3 --codigo <senha-da-poc>
    node scripts/publicar-licao.ts roteiro/licao-clima.json --nivel A2 --ordem 4
    ```
-   Com `--codigo` (a senha `POC_TUTOR_CODIGO`), o script grava as falas fixas que faltam pela função `poc-tutor` e sobe os MP3 para o bucket `tutor-falas`. Precisa de `pip install lameenc` para a conversão. Sem `--codigo`, sobe só as que já existem em `web/audios/` (as da lição do clima); o resto o aluno ouve em stream. `--rascunho` salva sem publicar.
+   Com `--codigo` (a senha `POC_TUTOR_CODIGO`), o script grava as falas fixas que faltam pela função `poc-tutor` e sobe os MP3 para o bucket público do R2 (`R2_PUBLIC_BUCKET`; as credenciais ficam em `poc-tutor/.env.local`). Precisa de `pip install lameenc` para a conversão. Sem `--codigo`, sobe só as que já existem em `web/audios/` (as da lição do clima); o resto o aluno ouve em stream. `--rascunho` salva sem publicar.
 4. **Liberar um professor** — no SQL Editor:
    ```sql
    insert into tutor_acesso (professor_id, max_alunos, max_sessoes_mes, observacao)

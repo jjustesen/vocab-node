@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft, Check, Eye, Loader2 } from 'lucide-react'
 import { CorpoDaQuestao } from '@/features/tarefa/TarefaPage'
 import { CORES_TIPO, ROTULO_TIPO, dividirEnunciado } from '@/types/questao'
-import { supabase } from '@/lib/supabase'
+import { urlAssinadaArquivo } from '@/lib/arquivos'
 import type { QuestaoRow } from '@/types/db'
 import type { QuestaoTarefa } from '@/features/tarefa/tipos'
 import { useAtividade, useQuestoesDaAtividade } from './api'
@@ -237,11 +237,12 @@ function useAudioAssinado(caminho: string | null): string | null {
   useEffect(() => {
     if (!caminho) return setUrl(null)
     let cancelado = false
-    supabase.storage
-      .from('audio-questoes')
-      .createSignedUrl(caminho, 3600)
-      .then(({ data }) => {
-        if (!cancelado) setUrl(data?.signedUrl ?? null)
+    urlAssinadaArquivo('audio-questoes', caminho, 3600)
+      .then((assinada) => {
+        if (!cancelado) setUrl(assinada)
+      })
+      .catch(() => {
+        if (!cancelado) setUrl(null)
       })
     return () => {
       cancelado = true

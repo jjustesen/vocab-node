@@ -19,6 +19,7 @@ import { falarInteiro, type Parte, textoDaFala } from '../_shared/tutor/falar.ts
 import { custoEmUsd } from '../_shared/tutor/precos.ts'
 import { wavParaMp3 } from '../_shared/tutor/mp3.ts'
 import { acertarCreditos, REAIS_POR_DOLAR, reservarCreditos, respostaSemCreditos, SemCreditos } from '../_shared/creditos.ts'
+import { enviarObjeto, lerConfigR2, objetoExiste } from '../_shared/r2.ts'
 
 /** Por chamada: o TTS leva 2–4 s por fala e a cota por minuto é baixa. */
 const FALAS_POR_CHAMADA = 6
@@ -116,13 +117,12 @@ Deno.serve(async (req) => {
       const { audio, custos } = await falarInteiro(chaveGemini, texto)
       custoUsd += custoEmUsd(custos)
       const mp3 = wavParaMp3(base64ParaBytes(audio.base64))
-      const { error } = await db.storage.from(BUCKET).upload(`${chave}.mp3`, mp3, {
+      const r2 = lerConfigR2({ get: (nome) => Deno.env.get(nome) })
+      await enviarObjeto(r2, BUCKET, `${chave}.mp3`, mp3, {
         contentType: 'audio/mpeg',
-        upsert: true,
         // O nome é o hash do texto: o arquivo de uma chave nunca muda.
-        cacheControl: '31536000',
+        cacheControl: 'public, max-age=31536000',
       })
-      if (error) throw new Error(error.message)
       gravadas.push(chave)
     } catch (e) {
       const erro = e instanceof ErroDePedido || e instanceof Error ? e.message : String(e)
@@ -146,8 +146,8 @@ Deno.serve(async (req) => {
 })
 
 async function existeNoBucket(chave: string): Promise<boolean> {
-  const r = await fetch(`${Deno.env.get('SUPABASE_URL')}/storage/v1/object/public/${BUCKET}/${chave}.mp3`, { method: 'HEAD' })
-  return r.ok
+  const r2 = lerConfigR2({ get: (nome) => Deno.env.get(nome) })
+  return objetoExiste(r2, BUCKET, `${chave}.mp3`)
 }
 
 function base64ParaBytes(b64: string): Uint8Array {

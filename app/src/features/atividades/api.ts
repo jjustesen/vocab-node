@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
+import { enviarArquivo, removerArquivos } from '@/lib/arquivos'
 import { gerarTokenDeAcesso, hashDoToken } from '@/lib/token'
 import { base64ParaBytes } from '@/lib/arquivo'
 import { lembrarToken, lembrarTokenLinkAberto, linkAbertoLembrado } from '@/lib/links-lembrados'
@@ -215,10 +216,7 @@ async function criarMaterial(professorId: string, material: MaterialParaSalvar):
 
   const extensao = EXTENSAO_POR_MIME[material.mimeType] ?? 'bin'
   const path = `${professorId}/${crypto.randomUUID()}.${extensao}`
-  const { error: erroUpload } = await supabase.storage
-    .from('materiais')
-    .upload(path, base64ParaBytes(material.conteudo), { contentType: material.mimeType })
-  if (erroUpload) throw erroUpload
+  await enviarArquivo('materiais', path, base64ParaBytes(material.conteudo), material.mimeType)
 
   const { data, error } = await supabase
     .from('materiais')
@@ -554,7 +552,7 @@ export function useApagarTarefaDoAluno(alunoId: string) {
         .eq('atribuicao_id', atribuicaoId)
         .not('audio_path', 'is', null)
       const caminhos = (audios ?? []).map((r) => r.audio_path).filter((c): c is string => Boolean(c))
-      if (caminhos.length > 0) await supabase.storage.from('audio-respostas').remove(caminhos)
+      if (caminhos.length > 0) await removerArquivos('audio-respostas', caminhos)
 
       const { error } = await supabase.from('atribuicoes').delete().eq('id', atribuicaoId)
       if (error) throw error
@@ -592,7 +590,7 @@ export async function apagarPendentesDaAtividade(atividadeId: string, alunoIds: 
     .in('atribuicao_id', ids)
     .not('audio_path', 'is', null)
   const caminhos = (audios ?? []).map((r) => r.audio_path).filter((c): c is string => Boolean(c))
-  if (caminhos.length > 0) await supabase.storage.from('audio-respostas').remove(caminhos)
+  if (caminhos.length > 0) await removerArquivos('audio-respostas', caminhos)
 
   const { error } = await supabase.from('atribuicoes').delete().in('id', ids)
   if (error) throw error
