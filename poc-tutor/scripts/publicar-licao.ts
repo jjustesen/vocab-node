@@ -15,6 +15,8 @@
  * Precisa, em poc-tutor/.env.local (nunca no repositório):
  *   VITE_SUPABASE_URL=https://<projeto>.supabase.co
  *   SUPABASE_SERVICE_ROLE_KEY=<a chave service_role do projeto>
+ *   R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_PUBLIC_BUCKET
+ *   (as falas moram no bucket público do R2, não mais no Storage do Supabase)
  */
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -22,6 +24,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { textoDaFala, type Fala } from '../src/falas.ts'
 import { carregarRoteiro } from '../src/roteiro.ts'
 import { falasFixas } from '../src/falasFixas.ts'
+import { cabecaObjeto, configDeEnv, enviarObjeto, listarChaves } from '../../scripts/lib/s3.mjs'
 
 const NIVEIS = ['A1', 'A2', 'B1', 'B2', 'C1']
 const BUCKET = 'tutor-falas'
@@ -46,6 +49,16 @@ const url = variavel('VITE_SUPABASE_URL')
 const chave = variavel('SUPABASE_SERVICE_ROLE_KEY')
 if (!url || !chave) throw new Error('Faltam VITE_SUPABASE_URL e SUPABASE_SERVICE_ROLE_KEY em poc-tutor/.env.local.')
 const cabecalhos = { apikey: chave, Authorization: `Bearer ${chave}` }
+const r2 = configDeEnv({
+  R2_ACCOUNT_ID: variavel('R2_ACCOUNT_ID'),
+  R2_ACCESS_KEY_ID: variavel('R2_ACCESS_KEY_ID'),
+  R2_SECRET_ACCESS_KEY: variavel('R2_SECRET_ACCESS_KEY'),
+  R2_BUCKET: variavel('R2_BUCKET') || variavel('R2_PUBLIC_BUCKET'),
+  R2_PUBLIC_BUCKET: variavel('R2_PUBLIC_BUCKET'),
+  R2_ENDPOINT: variavel('R2_ENDPOINT'),
+  R2_REGION: variavel('R2_REGION'),
+})
+if (!r2.bucketPublico) throw new Error('Falta R2_PUBLIC_BUCKET em poc-tutor/.env.local.')
 
 // ── 1. Roteiro ───────────────────────────────────────────────────────────────
 
@@ -111,26 +124,18 @@ console.log(publicada ? 'Publicada: o professor já pode liberar para os alunos.
 
 async function listarBucket(): Promise<Set<string>> {
   const nomes = new Set<string>()
-  for (let offset = 0; ; offset += 1000) {
-    const resposta = await fetch(`${url}/storage/v1/object/list/${BUCKET}`, {
-      method: 'POST',
-      headers: { ...cabecalhos, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prefix: '', limit: 1000, offset }),
-    })
-    if (!resposta.ok) throw new Error(`O bucket ${BUCKET} respondeu ${resposta.status} (a migration 0024 rodou?)`)
-    const lista = (await resposta.json()) as { name: string }[]
-    for (const o of lista) nomes.add(o.name.replace(/\.mp3$/, ''))
-    if (lista.length < 1000) return nomes
+  const chaves = await listarChaves(r2, r2.bucketPublico)
+  for (const chave of chaves) {
+    if (chave.endsWith('.mp3')) nomes.add(chave.replace(/\.mp3$/, ''))
   }
+  return nomes
 }
 
 async function subir(k: string, mp3: Buffer) {
-  const resposta = await fetch(`${url}/storage/v1/object/${BUCKET}/${k}.mp3`, {
-    method: 'POST',
-    headers: { ...cabecalhos, 'Content-Type': 'audio/mpeg', 'x-upsert': 'true' },
-    body: new Uint8Array(mp3),
-  })
-  if (!resposta.ok) throw new Error(`Subir ${k}.mp3 falhou: ${resposta.status} ${await resposta.text()}`)
+  const ja = await cabecaObjeto(r2, r2.bucketPublico, `${k}.mp3`)
+  if (!ja) {
+    await enviarObjeto(r2, r2.bucketPublico, `${k}.mp3`, new Uint8Array(mp3), 'audio/mpeg', 'public, max-age=31536000')
+  }
   noBucket.add(k)
   console.log(`  subiu ${k}.mp3`)
 }

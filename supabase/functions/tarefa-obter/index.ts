@@ -12,6 +12,7 @@ import { clienteAdmin } from '../_shared/cliente-admin.ts'
 import { resolverAtribuicao } from '../_shared/atribuicao.ts'
 import { enxugarFichas } from '../_shared/questao-validacao.ts'
 import { CORS_HEADERS, respostaErro, respostaJson } from '../_shared/cors.ts'
+import { lerConfigR2, urlGetAssinada } from '../_shared/r2.ts'
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS_HEADERS })
@@ -62,11 +63,17 @@ Deno.serve(async (req) => {
   const caminhosDeAudio = (questoesRaw ?? [])
     .map((q) => q.audio_path)
     .filter((p): p is string => Boolean(p))
-  const { data: assinadas } =
-    caminhosDeAudio.length > 0
-      ? await db.storage.from('audio-questoes').createSignedUrls(caminhosDeAudio, 3600)
-      : { data: [] as { path: string | null; signedUrl: string }[] | null }
-  const urlPorCaminho = new Map((assinadas ?? []).map((a) => [a.path, a.signedUrl]))
+  const urlPorCaminho = new Map<string, string>()
+  if (caminhosDeAudio.length > 0) {
+    try {
+      const r2 = lerConfigR2({ get: (nome) => Deno.env.get(nome) })
+      for (const caminho of caminhosDeAudio) {
+        urlPorCaminho.set(caminho, await urlGetAssinada(r2, 'audio-questoes', caminho, 3600))
+      }
+    } catch {
+      // Sem URL o aluno cai no fallback de texto, como quando a assinatura falhava.
+    }
+  }
 
   const questoes = (questoesRaw ?? []).map((q) => {
     const dada = respostaPorQuestao.get(q.id)

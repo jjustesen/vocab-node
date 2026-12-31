@@ -243,7 +243,12 @@ export function useCustoDasLicoes(ids: string[]) {
 }
 
 /** Onde as falas gravadas moram — o mesmo endereço que `tutor-aluno` dá à página do aluno. */
-export const URL_DAS_FALAS = `${import.meta.env.VITE_SUPABASE_URL}/storage/v1/object/public/tutor-falas/`
+export const URL_DAS_FALAS = normalizarBasePublica(import.meta.env.VITE_R2_PUBLIC_BASE_URL)
+
+function normalizarBasePublica(base: string | undefined): string {
+  if (!base) return ''
+  return base.endsWith('/') ? base : `${base}/`
+}
 
 /** aluno_id → ids das lições liberadas para ele. */
 export function useLiberacoesTutor() {

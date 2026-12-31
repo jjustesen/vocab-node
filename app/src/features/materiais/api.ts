@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
+import { enviarArquivo, removerArquivos, urlAssinadaArquivo } from '@/lib/arquivos'
 import type { Material, MaterialTipo, PastaMaterial } from '@/types/db'
 import { caminhosParaApagar, criarMiniaturaDoArquivo } from './miniatura'
 
@@ -299,9 +300,9 @@ export function useMoverParaPasta() {
  * o arquivo sem deixar o link circulando.
  */
 export async function urlAssinada(storagePath: string): Promise<string> {
-  const { data, error } = await supabase.storage.from('materiais').createSignedUrl(storagePath, 3600)
-  if (error) throw error
-  return data.signedUrl
+  const url = await urlAssinadaArquivo('materiais', storagePath, 3600)
+  if (!url) throw new Error('Não consegui gerar o link do arquivo.')
+  return url
 }
 
 export type NovoMaterial =
@@ -359,13 +360,10 @@ async function subirParaOAcervo(entrada: NovoMaterial, pastaId: string | null = 
     return data.id
   }
 
-  // O path é `${professor_id}/...`, exigência da policy do bucket (0004).
+  // O path é `${professor_id}/...`, a mesma regra de dono da policy antiga (0004).
   const extensao = arquivo.name.split('.').pop()?.toLowerCase() ?? 'bin'
   const path = `${professorId}/${crypto.randomUUID()}.${extensao}`
-  const { error: erroUpload } = await supabase.storage
-    .from('materiais')
-    .upload(path, arquivo, { contentType: arquivo.type })
-  if (erroUpload) throw erroUpload
+  await enviarArquivo('materiais', path, arquivo, arquivo.type || 'application/octet-stream')
 
   // Antes do insert: quando a linha aparecer na lista, a miniatura já está lá
   // — senão a lista não a acharia e geraria outra, baixando o que acabou de subir.
@@ -511,7 +509,7 @@ export function useExcluirMateriais() {
     mutationFn: async (materiais: Material[]) => {
       if (materiais.length === 0) return
       const caminhos = materiais.map((m) => m.storage_path).filter((p): p is string => Boolean(p))
-      if (caminhos.length > 0) await supabase.storage.from('materiais').remove(caminhosParaApagar(caminhos))
+      if (caminhos.length > 0) await removerArquivos('materiais', caminhosParaApagar(caminhos))
       const { error } = await supabase
         .from('materiais')
         .delete()
@@ -530,7 +528,7 @@ export function useExcluirMaterial() {
   return useMutation({
     mutationFn: async (material: Material) => {
       if (material.storage_path) {
-        await supabase.storage.from('materiais').remove(caminhosParaApagar([material.storage_path]))
+        await removerArquivos('materiais', caminhosParaApagar([material.storage_path]))
       }
       const { error } = await supabase.from('materiais').delete().eq('id', material.id)
       if (error) throw error

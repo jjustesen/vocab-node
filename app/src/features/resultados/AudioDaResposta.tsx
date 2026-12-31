@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AlertTriangle, Loader2, Volume2 } from 'lucide-react'
-import { supabase } from '@/lib/supabase'
+import { urlAssinadaArquivo } from '@/lib/arquivos'
 
 /**
  * A gravação do aluno na questão de pronúncia.
@@ -19,13 +19,14 @@ export function AudioDaResposta({ caminho, pontuacao }: { caminho: string; pontu
 
   useEffect(() => {
     let cancelado = false
-    supabase.storage
-      .from('audio-respostas')
-      .createSignedUrl(caminho, 3600)
-      .then(({ data, error }) => {
+    urlAssinadaArquivo('audio-respostas', caminho, 3600)
+      .then((assinada) => {
         if (cancelado) return
-        if (error || !data?.signedUrl) return setErro(true)
-        setUrl(data.signedUrl)
+        if (!assinada) return setErro(true)
+        setUrl(assinada)
+      })
+      .catch(() => {
+        if (!cancelado) setErro(true)
       })
     return () => {
       cancelado = true

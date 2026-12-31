@@ -15,6 +15,7 @@ import { createClient } from 'jsr:@supabase/supabase-js@2'
 import { clienteAdmin } from '../_shared/cliente-admin.ts'
 import { filtroDoProfessor } from '../_shared/conta-aluno.ts'
 import { CORS_HEADERS, respostaErro, respostaJson } from '../_shared/cors.ts'
+import { lerConfigR2, urlGetAssinada } from '../_shared/r2.ts'
 
 /** Uma hora: folga para abrir o arquivo sem deixar o link circulando. */
 const VALIDADE_URL_SEGUNDOS = 3600
@@ -72,12 +73,13 @@ Deno.serve(async (req) => {
     if (!material) return respostaErro('Material não encontrado.', 404)
     if (!material.storage_path) return respostaErro('Este material não tem arquivo.', 400)
 
-    const { data: assinada, error } = await db.storage
-      .from('materiais')
-      .createSignedUrl(material.storage_path, VALIDADE_URL_SEGUNDOS)
-    if (error || !assinada) return respostaErro('Não consegui gerar o link do arquivo.', 500)
-
-    return respostaJson({ url: assinada.signedUrl })
+    try {
+      const r2 = lerConfigR2({ get: (nome) => Deno.env.get(nome) })
+      const url = await urlGetAssinada(r2, 'materiais', material.storage_path, VALIDADE_URL_SEGUNDOS)
+      return respostaJson({ url })
+    } catch {
+      return respostaErro('Não consegui gerar o link do arquivo.', 500)
+    }
   }
 
   const { data: vinculos } = await db

@@ -18,6 +18,7 @@ import { corretaPorPontuacao, pontuarPronuncia } from '../_shared/correcao.ts'
 import { transcreverFala } from '../_shared/ia/transcricao.ts'
 import { camposDoRefazer } from '../_shared/refazer.ts'
 import { CORS_HEADERS, respostaErro, respostaJson } from '../_shared/cors.ts'
+import { enviarObjeto, lerConfigR2 } from '../_shared/r2.ts'
 
 /** ~1,5 MB de base64 ≈ 1,1 MB de áudio ≈ 60s de webm/opus mono. */
 const MAXIMO_BASE64 = 1_500_000
@@ -130,16 +131,18 @@ Deno.serve(async (req) => {
     if (atividade) {
       const extensao = mimeBase.split('/')[1] ?? 'webm'
       const caminho = `${atividade.professor_id}/${atribuicao.id}/${questaoId}.${extensao}`
-      const { error: erroUpload } = await db.storage
-        .from('audio-respostas')
-        .upload(caminho, base64ParaBytes(audioBase64 as string), {
-          contentType: mimeBase,
-          // Regravar sobrescreve: o professor ouve a tentativa que valeu, e não
-          // acumulamos um arquivo por tentativa por questão por aluno.
-          upsert: true,
-        })
+      // Regravar sobrescreve: o professor ouve a tentativa que valeu, e não
+      // acumulamos um arquivo por tentativa por questão por aluno.
       // Falha de upload não invalida a nota — perde-se o áudio, não o resultado.
-      if (!erroUpload) audioPath = caminho
+      try {
+        const r2 = lerConfigR2({ get: (nome) => Deno.env.get(nome) })
+        await enviarObjeto(r2, 'audio-respostas', caminho, base64ParaBytes(audioBase64 as string), {
+          contentType: mimeBase,
+        })
+        audioPath = caminho
+      } catch {
+        /* a nota vale mesmo sem o arquivo */
+      }
     }
   }
 

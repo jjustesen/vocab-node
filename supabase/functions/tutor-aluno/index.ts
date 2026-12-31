@@ -48,6 +48,7 @@ import { falarEmStream, type Parte, textoDaFala } from '../_shared/tutor/falar.t
 import { custoEmUsd, gastoPorServico } from '../_shared/tutor/precos.ts'
 import { REAIS_POR_DOLAR, reservarCreditos, SemCreditos } from '../_shared/creditos.ts'
 import { ofertaDoProfessor, saldoDosPacotes } from '../_shared/pacote-praticas.ts'
+import { lerConfigR2, urlPublicaDasFalas } from '../_shared/r2.ts'
 
 /** Uma aula do roteiro leva ~15 min; 2 h é a aba esquecida aberta, não uma aula. */
 const DURACAO_MAX_MS = 2 * 60 * 60 * 1000
@@ -335,7 +336,7 @@ async function abrirLicao(ctx: Contexto, pedido: Pedido): Promise<Response> {
     licao: { id: licao.id, titulo: licao.titulo, nivel: licao.nivel_cefr },
     roteiro: licao.roteiro,
     falasGravadas: licao.falas_gravadas,
-    urlFalas: `${Deno.env.get('SUPABASE_URL')}/storage/v1/object/public/tutor-falas/`,
+    urlFalas: urlPublicaDasFalasDoAmbiente(),
     opcoes: { vozNatural: ctx.professor.tutor_voz_natural, escutaAutomatica: ctx.professor.tutor_escuta_automatica },
     restantes: Math.max(0, ctx.limite - usadas) + avulsas.saldo,
   })
@@ -671,4 +672,8 @@ function chaveGemini(): string {
   const chave = Deno.env.get('GEMINI_API_KEY')
   if (!chave) throw new Error('GEMINI_API_KEY não configurada.')
   return chave
+}
+
+function urlPublicaDasFalasDoAmbiente(): string {
+  return urlPublicaDasFalas(lerConfigR2({ get: (nome) => Deno.env.get(nome) }))
 }

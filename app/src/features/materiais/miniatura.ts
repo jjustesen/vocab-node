@@ -1,4 +1,4 @@
-import { supabase } from '@/lib/supabase'
+import { enviarArquivo, urlAssinadaArquivo, urlsAssinadasArquivo } from '@/lib/arquivos'
 import { carregarPdfjs } from '@/lib/arquivo'
 import type { Material } from '@/types/db'
 
@@ -105,10 +105,7 @@ async function miniaturaDeImagem(arquivo: Blob): Promise<Blob> {
 }
 
 async function subirMiniatura(storagePath: string, jpeg: Blob): Promise<void> {
-  const { error } = await supabase.storage
-    .from('materiais')
-    .upload(caminhoDaMiniatura(storagePath), jpeg, { contentType: 'image/jpeg', upsert: true })
-  if (error) throw error
+  await enviarArquivo('materiais', caminhoDaMiniatura(storagePath), jpeg, 'image/jpeg')
 }
 
 /**
@@ -160,12 +157,12 @@ export function garantirMiniatura(material: Pick<Material, 'tipo' | 'storage_pat
 
   const vez = fila.then(async () => {
     try {
-      const { data, error } = await supabase.storage.from('materiais').createSignedUrl(caminho, 600)
-      if (error) throw error
+      const url = await urlAssinadaArquivo('materiais', caminho, 600)
+      if (!url) throw new Error('Não consegui abrir o arquivo.')
       const jpeg =
         material.tipo === 'pdf'
-          ? await miniaturaDePdf({ url: data.signedUrl })
-          : await miniaturaDeImagem(await (await fetch(data.signedUrl)).blob())
+          ? await miniaturaDePdf({ url })
+          : await miniaturaDeImagem(await (await fetch(url)).blob())
       await subirMiniatura(caminho, jpeg)
       return true
     } catch {
@@ -184,7 +181,7 @@ export function garantirMiniatura(material: Pick<Material, 'tipo' | 'storage_pat
  * Cada miniatura é um componente independente (a mesma peça aparece no
  * acervo, na ficha do aluno e na turma), e cada um quer a própria URL. Sem
  * juntar, uma lista de cinquenta seriam cinquenta idas ao Storage; com o
- * lote, os pedidos do mesmo render saem numa chamada só (`createSignedUrls`).
+ * lote, os pedidos do mesmo render saem numa chamada só.
  */
 let pendentes = new Map<string, ((url: string | null) => void)[]>()
 let agendado = false
@@ -195,11 +192,7 @@ async function despachar() {
   pendentes = new Map()
   const caminhos = [...lote.keys()]
   try {
-    const { data, error } = await supabase.storage
-      .from('materiais')
-      .createSignedUrls(caminhos, VALIDADE_MINIATURA_S)
-    if (error) throw error
-    const porCaminho = new Map(data.map((item) => [item.path, item.error ? null : item.signedUrl]))
+    const porCaminho = await urlsAssinadasArquivo('materiais', caminhos, VALIDADE_MINIATURA_S, true)
     for (const [caminho, resolvers] of lote) {
       const url = porCaminho.get(caminho) ?? null
       for (const resolver of resolvers) resolver(url)

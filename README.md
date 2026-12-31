@@ -14,7 +14,7 @@ Plataforma para professores autônomos de inglês: gestão de alunos e aulas, at
 
 ## Stack
 
-React + Vite · TypeScript · Tailwind v4 · TanStack Query · React Router · Supabase (Postgres, Auth, Storage, Edge Functions) · Gemini
+React + Vite · TypeScript · Tailwind v4 · TanStack Query · React Router · Supabase (Postgres, Auth, Edge Functions) · Cloudflare R2 (arquivos) · Gemini
 
 ---
 
@@ -87,6 +87,7 @@ npm run dev
    supabase functions deploy tutor-aluno
    supabase functions deploy tutor-gerar-licao
    supabase functions deploy tutor-gravar-falas
+   supabase functions deploy arquivos
    supabase functions deploy poc-tutor --no-verify-jwt
    ```
    `--no-verify-jwt` é obrigatório nas funções tarefa-\*, convite-\*, link-cadastro-\*, em `sala-entrar`, em `plano-venda` (a página de venda é pública; o JWT do aluno logado, quando vem, é conferido dentro dela), em `repasses-diario` (chamada pelo agendador, com o cabeçalho `x-cron-secret`) e em `stripe-webhook`: quem chama é o navegador do aluno sem sessão (tarefa-\*, sala pelo link) ou ainda sem conta (convite-\*, link-cadastro-\*) — a autorização vem da posse do token, validado por hash dentro de cada função, nunca do gateway. `gerar-atividade`, `painel-aluno-obter`, `materiais-aluno-obter`, `salas-do-aluno`, `aluno-conta-gerenciar`, `tutor-aluno`, `tutor-gerar-licao` e `tutor-gravar-falas` são o oposto — quem chama já está autenticado (professor ou aluno logado), então rodam com verify-jwt ligado (padrão). `poc-tutor` é o laboratório do tutor oral, sem login e protegido por senha; o tutor dentro do produto (beta, migration 0024) está em [docs/TUTOR.md](docs/TUTOR.md).
@@ -109,6 +110,76 @@ npm run dev
    Servem tanto para o LiveKit Cloud quanto para um servidor próprio (`livekit-server`, Apache 2.0) — a API é a mesma, e trocar um pelo outro é trocar estes três valores. O passo a passo do servidor próprio (VPS na Hostinger, dimensionamento, firewall, verificação) está em [docs/LIVEKIT-SELF-HOST.md](docs/LIVEKIT-SELF-HOST.md). Nenhum deles entra no `.env` do front: o navegador recebe a URL e um JWT de curta duração, emitidos por `sala-entrar`.
 
 A chave `service_role` **nunca** entra no front — ela vive só nas Edge Functions, injetada automaticamente pelo Supabase como variável de ambiente (`SUPABASE_SERVICE_ROLE_KEY`).
+
+### Arquivos no Cloudflare R2
+
+O banco, o login e as Edge Functions continuam no Supabase. Só os arquivos (materiais, áudios das questões, gravações de pronúncia e falas do tutor) ficam no R2. A chave secreta do R2 não entra no navegador: o professor pede um link pré-assinado à função `arquivos`, e o aluno recebe o link já assinado pelas funções que ele já chamava.
+
+São dois buckets, porque o R2 torna o bucket inteiro público ou privado:
+
+| Bucket | Acesso | O que guarda | Chave no R2 |
+|---|---|---|---|
+| `R2_BUCKET` (ex.: `vocab-node`) | privado | materiais, miniaturas, `audio-questoes`, `audio-respostas` | `materiais/...`, `audio-questoes/...`, `audio-respostas/...` |
+| `R2_PUBLIC_BUCKET` (ex.: `vocab-node-falas`) | público | falas pré-gravadas do tutor | `{chave}.mp3` |
+
+Os caminhos no banco (`materiais.storage_path`, `questoes.audio_path`, `respostas.audio_path`) **não mudam**.
+
+1. No [dashboard da Cloudflare](https://dash.cloudflare.com/) → **R2** → **Create bucket**. Crie o bucket privado e o bucket público. Anote o **Account ID**.
+2. Em **R2** → **Manage R2 API Tokens** → **Create API token**. Permissão **Object Read & Write**, só nesses dois buckets. Guarde Access Key ID e Secret Access Key — a secret aparece uma vez.
+3. No bucket **privado**, em **Settings → CORS**, cole (troque a origem se o app não for este):
+
+   ```json
+   [
+     {
+       "AllowedOrigins": ["https://vocab-node.vercel.app", "http://localhost:5173"],
+       "AllowedMethods": ["GET", "PUT", "HEAD"],
+       "AllowedHeaders": ["Content-Type", "Range"],
+       "ExposeHeaders": ["ETag", "Content-Length", "Content-Range", "Accept-Ranges"],
+       "MaxAgeSeconds": 3600
+     }
+   ]
+   ```
+
+   O navegador sobe o arquivo com `PUT` na URL pré-assinada e o pdf.js lê o PDF com `Range`. Sem CORS, os dois falham.
+4. No bucket **público** das falas: **Settings → Public access**. Para produção, conecte um domínio seu. O endereço `r2.dev` serve para teste e tem limite de taxa. A URL pública, com barra no fim, é `R2_PUBLIC_BASE_URL`. No bucket público, o mesmo CORS com `GET` e `HEAD` basta, se o player precisar ler o áudio de outra origem.
+5. Secrets das Edge Functions (não vão para a Vercel):
+
+   ```bash
+   supabase secrets set R2_ACCOUNT_ID=seu_account_id
+   supabase secrets set R2_ACCESS_KEY_ID=sua_access_key
+   supabase secrets set R2_SECRET_ACCESS_KEY=sua_secret
+   supabase secrets set R2_BUCKET=vocab-node
+   supabase secrets set R2_PUBLIC_BUCKET=vocab-node-falas
+   supabase secrets set R2_PUBLIC_BASE_URL=https://falas.seudominio.com/
+   ```
+
+   Publique de novo as funções que leem ou gravam arquivo: `arquivos`, `tarefa-obter`, `tarefa-pronuncia`, `atividade-gerar-audio`, `materiais-aluno-obter`, `aluno-conta-gerenciar`, `tutor-aluno`, `tutor-gravar-falas`.
+6. Na Vercel, no projeto do app, adicione só a variável pública e faça um novo deploy:
+
+   | Nome | Valor |
+   |---|---|
+   | `VITE_R2_PUBLIC_BASE_URL` | a mesma URL pública das falas, com barra no fim |
+
+   `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` continuam como estão. Não coloque `R2_SECRET_ACCESS_KEY` na Vercel.
+7. Copie os arquivos que já estão no Supabase. O script pode rodar de novo: objeto que já está no R2 com o mesmo tamanho é pulado, e nada é apagado no Supabase.
+
+   ```bash
+   SUPABASE_URL=https://xxxx.supabase.co \
+   SUPABASE_SERVICE_ROLE_KEY=... \
+   R2_ACCOUNT_ID=... \
+   R2_ACCESS_KEY_ID=... \
+   R2_SECRET_ACCESS_KEY=... \
+   R2_BUCKET=vocab-node \
+   R2_PUBLIC_BUCKET=vocab-node-falas \
+   node scripts/migrar-storage-para-r2.mjs --dry-run
+
+   # depois, sem --dry-run
+   node scripts/migrar-storage-para-r2.mjs
+   ```
+
+   Se alguma linha do banco tiver URL completa do Storage do Supabase em vez de caminho, o script troca pelo caminho. Rode a migração **antes** de apontar o app para o R2, senão material antigo abre como arquivo inexistente.
+
+Para testar a assinatura e a migração sem conta na Cloudflare: `node scripts/testar-r2.mjs` (usa um MinIO local em `/tmp/minio`, ou o binário em `MINIO_BIN`).
 
 ---
 
@@ -217,7 +288,7 @@ Duas limitações que valem saber:
 ### Materiais e biblioteca (fechados depois da etapa 7)
 
 - **Materiais avulsos por aluno** (RF-50/51/52): aba "Materiais" na ficha — enviar PDF/DOCX/imagem/áudio (até 200 MB) ou colar texto, ver o texto guardado, baixar e excluir. Antes disso, `materiais` só nascia como subproduto da geração por IA; agora o professor guarda material direto, vinculado ao aluno (`materiais.aluno_id`).
-- **Download por URL assinada** (RNF-10): o bucket é privado; a URL de 1h é gerada **no clique**, não ao renderizar a lista — assinar tudo de antemão gastaria requisição em link que ninguém abre, e deixaria mais links válidos circulando.
+- **Download por URL assinada** (RNF-10): o arquivo é privado no R2; a URL de 1h é gerada **no clique**, não ao renderizar a lista — assinar tudo de antemão gastaria requisição em link que ninguém abre, e deixaria mais links válidos circulando.
 - **Abas "Minhas atividades" / "Rascunhos" / "Trilhas"** na biblioteca. Rascunho aqui é a atividade **que ainda não foi enviada a ninguém**, não `atividades.status`: o campo existe no banco mas é cosmético (nenhuma policy, constraint ou índice depende dele).
 
 ### O que a etapa 7 já faz
@@ -255,7 +326,7 @@ Duas limitações que valem saber:
 
 - Além de colar texto, o professor pode enviar uma **foto ou um PDF** do material da aula. Não tem OCR separado: o Gemini lê imagem/PDF nativamente (`inline_data` na chamada), então o "OCR" do roteiro é o próprio modelo multimodal.
 - Foto é redimensionada e reencodada em JPEG **no navegador** antes de sair do professor (`lib/arquivo.ts`, ~1500px no lado maior) — reduz o tamanho da requisição e o custo, sem perda perceptível de leitura.
-- Quando a atividade é salva, o material original (a mesma foto/PDF que gerou o conteúdo) sobe para um bucket privado (`materiais`, `0004_storage_materiais.sql`) e fica linkado em `atividades.material_id` — cada atividade gerada guarda de onde veio.
+- Quando a atividade é salva, o material original (a mesma foto/PDF que gerou o conteúdo) sobe para o armazenamento privado (`materiais` no R2; a regra de dono nasceu em `0004_storage_materiais.sql`) e fica linkado em `atividades.material_id` — cada atividade gerada guarda de onde veio.
 - Texto colado também vira uma linha em `materiais` (sem upload, só o texto) — mesma rastreabilidade para os três tipos de origem.
 
 ### O que a etapa 2 já faz
